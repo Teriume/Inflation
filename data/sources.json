@@ -1,0 +1,18 @@
+{
+  "as_of": "2026-12-18",
+  "files": {
+    "cpi.csv": {
+      "url": "https://rosstat.gov.ru/storage/mediabank/ipc_mes_11-2026.xlsx",
+      "sha256": "809a97c81af0340642432ed93930cfdc7cadb3e3102629e09b5134f52d8e377f",
+      "source_sha256": "ab580c5f7935ff6df321e81e8f1a402edd521b192eb9693244861b408cc173dd"
+    },
+    "rates.csv": {
+      "url": "https://www.cbr.ru/hd_base/KeyRate/?UniDbQuery.Posted=True&UniDbQuery.From=17.09.2013&UniDbQuery.To=18.12.2026",
+      "sha256": "110528b7440c00ceb01a10700409c2d9f03b418910a5f1ec2970c5bcf4688f18"
+    },
+    "official.csv": {
+      "url": "https://www.cbr.ru/hd_base/infl/?UniDbQuery.Posted=True&UniDbQuery.From=01.09.2013&UniDbQuery.To=18.12.2026",
+      "sha256": "e242ddcfbbcbb4f9fc35553d1f839206767e31583fce984184be25e08b49cbbf"
+    }
+  }
+}
