@@ -2,13 +2,13 @@ import math
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from .data import month, num
 
-BLUE, TEAL, ORANGE, PURPLE = "#345BF4", "#008C80", "#DE791E", "#8156D7"
-INK, MUTED, BORDER = "#17233B", "#61718B", "#E1E6EF"
+CPI, RATE = "#BE4529", "#006D70"
+INK, MUTED, BORDER = "#19272E", "#53636C", "#D6DDDE"
 ALIGN = Qt.AlignmentFlag
 
 
@@ -31,37 +31,17 @@ def font(painter, size, bold=False):
     painter.setFont(f)
 
 
-def shade(p, points, bottom, color):
-    fill = path(points)
-    fill.lineTo(points[-1].x(), bottom)
-    fill.lineTo(points[0].x(), bottom)
-    gradient = QLinearGradient(0, min(pt.y() for pt in points), 0, bottom)
-    tint = QColor(color)
-    tint.setAlpha(32)
-    gradient.setColorAt(0, tint)
-    tint.setAlpha(2)
-    gradient.setColorAt(1, tint)
-    p.fillPath(fill, gradient)
-
-
-class Spark(QWidget):
-    def __init__(self, color):
-        super().__init__()
-        self.values = []
-        self.color = color
-        self.setFixedSize(72, 35)
-
-    def paintEvent(self, event):
-        if len(self.values) < 2:
-            return
-        low, high = min(self.values), max(self.values)
-        pts = [QPointF(2 + 68 * i / (len(self.values) - 1),
-                       29 - 24 * (v - low) / (high - low) if low != high else 17)
-               for i, v in enumerate(self.values)]
-        with QPainter(self) as p:
-            p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            shade(p, pts, 34, self.color)
-            p.strokePath(path(pts), pen(self.color, 1.8))
+def time_ticks(dates, width):
+    """На длинном графике отмечаем границы лет, на коротком — месяцы."""
+    last = len(dates) - 1
+    slots = max(2, int(width / 87))
+    if last < 24:
+        n = min(last, slots)
+        indices = [round(j * last / n) for j in range(n + 1)]
+        return [(i, month(dates[i], True)) for i in indices]
+    years = [(i, d[:4]) for i, d in enumerate(dates) if d[5:7] == "01"]
+    stride = max(1, math.ceil(len(years) / slots))
+    return years[::-stride][::-1]
 
 
 @dataclass
@@ -69,6 +49,31 @@ class Series:
     name: str
     color: str
     values: list
+    stepped: bool = False
+
+
+class PriceBar(QWidget):
+    """Единая шкала для всех категорий. Снижение цен идёт влево от нуля."""
+    def __init__(self, title):
+        super().__init__()
+        self.setAccessibleName(title)
+        self.setFixedHeight(7)
+        self.set_values(0, 0, 1)
+
+    def set_values(self, value, low, high):
+        self.value, self.low, self.high = value, low, high
+        self.setAccessibleDescription(num(value) + " %")
+        self.update()
+
+    def paintEvent(self, event):
+        scale = self.width() / (self.high - self.low or 1)
+        zero = -self.low * scale
+        end = zero + self.value * scale
+        with QPainter(self) as p:
+            p.fillRect(self.rect(), QColor("#F0E9E5"))
+            p.fillRect(QRectF(min(zero, end), 0, abs(end - zero), self.height()), QColor(CPI))
+            if self.low < 0:
+                p.fillRect(QRectF(zero, 0, 1, self.height()), QColor(INK))
 
 
 def scale(values, zero):
@@ -91,7 +96,7 @@ class Plot(QWidget):
         super().__init__()
         self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.CrossCursor)
-        self.setMinimumSize(310, 165)
+        self.setMinimumSize(290, 145)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.dates, self.lines = [], []
         self.hover = self.selected = None
@@ -106,7 +111,7 @@ class Plot(QWidget):
         self.update()
 
     def area(self):
-        return QRectF(52, 18, self.width() - 85, self.height() - 52)
+        return QRectF(49, 16, self.width() - 84, self.height() - 50)
 
     def index(self, pointer):
         rect = self.area()
@@ -154,19 +159,19 @@ class Plot(QWidget):
             font(p, 12)
             if self.after is not None:
                 p.fillRect(QRectF(x(self.after), rect.top(), rect.right() - x(self.after),
-                                  rect.height()), QColor("#F6F8FD"))
+                                  rect.height()), QColor("#F7F8F7"))
             digits = 3 if ticks[1] - ticks[0] < 0.01 else 2
             for v in ticks:
-                p.setPen(pen("#E9EDF4", 1))
+                p.setPen(pen("#BAC5C7" if v == 0 else "#E1E6E6", 1))
                 p.drawLine(QPointF(x(0), y(v)), QPointF(x(last), y(v)))
                 p.setPen(QColor(MUTED))
-                label = num(v, digits).rstrip("0").rstrip(",")
-                p.drawText(QRectF(0, y(v) - 10, 41, 20), ALIGN.AlignRight | ALIGN.AlignVCenter, label)
-            n = min(last, max(2, int(rect.width() / 81)))
-            for j in range(n + 1):
-                i = round(j * last / n)
-                p.drawText(QRectF(x(i) - 34, rect.bottom() + 10, 68, 20),
-                           ALIGN.AlignCenter, month(self.dates[i], True))
+                label = num(v, digits).rstrip("0").rstrip(",") + (" %" if v == ticks[-1] else "")
+                p.drawText(QRectF(0, y(v) - 10, 42, 20), ALIGN.AlignRight | ALIGN.AlignVCenter, label)
+            for i, label in time_ticks(self.dates, rect.width()):
+                p.setPen(pen(BORDER, 1))
+                p.drawLine(QPointF(x(i), rect.bottom()), QPointF(x(i), rect.bottom() + 5))
+                p.setPen(QColor(MUTED))
+                p.drawText(QRectF(x(i) - 34, rect.bottom() + 9, 68, 20), ALIGN.AlignCenter, label)
             if self.band:
                 lower, upper = self.band
                 polygon = [QPointF(x(i + self.after), y(v)) for i, v in enumerate(upper)]
@@ -174,15 +179,18 @@ class Plot(QWidget):
                 color = QColor(self.lines[0].color)
                 color.setAlpha(38)
                 p.fillPath(path(polygon), color)
-                p.setPen(pen("#BCC7DA", 1))
+                p.setPen(pen("#B8C6C7", 1))
                 p.drawLine(QPointF(x(self.after), rect.top()), QPointF(x(self.after), rect.bottom()))
             for line in self.lines:
                 pts = [QPointF(x(i), y(v)) for i, v in enumerate(line.values)]
                 end = last if self.after is None else self.after
-                if len(self.lines) == 1 or self.selectable:
-                    shade(p, pts[:end + 1], rect.bottom(), line.color)
-                stroke = pen(line.color, 2.6)
-                p.strokePath(path(pts[:end + 1]), stroke)
+                history = pts[:end + 1]
+                if line.stepped:
+                    history = [pts[0]]
+                    for a, b in zip(pts, pts[1:end + 1]):
+                        history.extend((QPointF(b.x(), a.y()), b))
+                stroke = pen(line.color, 2.4)
+                p.strokePath(path(history), stroke)
                 if self.after is not None:
                     stroke.setDashPattern([3, 3])
                     p.strokePath(path(pts[end:]), stroke)
@@ -192,7 +200,7 @@ class Plot(QWidget):
                     p.drawEllipse(pt, 4.5, 4.5)
             i = self.selected if self.hover is None else self.hover
             if i is not None:
-                p.setPen(pen("#ABB8CD", 1))
+                p.setPen(pen("#859599", 1))
                 p.drawLine(QPointF(x(i), rect.top()), QPointF(x(i), rect.bottom()))
                 for s in self.lines:
                     p.setPen(pen("white", 2))
@@ -211,8 +219,8 @@ class Plot(QWidget):
         left = anchor + 12 if anchor + w + 16 <= self.width() else anchor - w - 12
         left = max(4, left)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#182844"))
-        p.drawRoundedRect(QRectF(left, 9, w, 46 + 22 * len(rows)), 10, 10)
+        p.setBrush(QColor(INK))
+        p.drawRoundedRect(QRectF(left, 9, w, 46 + 22 * len(rows)), 3, 3)
         p.setPen(QColor("white"))
         font(p, 13, True)
         title = month(self.dates[i])
@@ -221,7 +229,7 @@ class Plot(QWidget):
         p.drawText(QPointF(left + 15, 33), title)
         for j, (name, value) in enumerate(rows):
             font(p, 12)
-            p.setPen(QColor("#CED7ED"))
+            p.setPen(QColor("#D1DFE0"))
             p.drawText(QPointF(left + 15, 56 + 22 * j), name)
             font(p, 12, True)
             p.setPen(QColor("white"))

@@ -1,9 +1,10 @@
 import unittest
+from datetime import date
 from io import BytesIO
 
 from openpyxl import Workbook
 
-from src.cbr import parse_rates, parse_reference
+from src.cbr import parse_rates, parse_reference, reference_url
 from src.rosstat import parse_cpi
 
 
@@ -27,6 +28,11 @@ def cpi_book(**changes):
 
 
 class BankOfRussiaTests(unittest.TestCase):
+    def test_reference_uses_full_cbr_period(self):
+        self.assertEqual(reference_url(date(2026, 12, 21)),
+                         "https://www.cbr.ru/statistics/ddkp/infl/?UniDbQuery.Posted=True"
+                         "&UniDbQuery.From=17.09.2013&UniDbQuery.To=21.12.2026")
+
     def test_rates_in_chronological_order(self):
         html = """
             <table><tr><td>Посторонняя таблица</td></tr></table>

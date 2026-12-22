@@ -1,0 +1,51 @@
+name: Desktop
+
+on:
+  workflow_dispatch:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            qt: windows
+          - os: macos-latest
+            qt: cocoa
+          - os: macos-15-intel
+            qt: cocoa
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: ${{ matrix.qt }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+      - name: Запуск окна на Windows
+        if: runner.os == 'Windows'
+        run: .\start.cmd --smoke-test
+      - name: Запуск окна на macOS
+        if: runner.os == 'macOS'
+        run: sh start.command --smoke-test
+      - name: Расчёт и проверка интерфейса
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            pybin=.venv/Scripts/python.exe
+          else
+            pybin=.venv/bin/python
+          fi
+          "$pybin" main.py
+          "$pybin" -m unittest discover -s tests -v

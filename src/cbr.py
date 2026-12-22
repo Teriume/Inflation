@@ -16,15 +16,15 @@ def _url(page: str, start: str, end: date | None) -> str:
         "UniDbQuery.From": start,
         "UniDbQuery.To": (end or date.today()).strftime("%d.%m.%Y"),
     })
-    return f"https://www.cbr.ru/hd_base/{page}/?{query}"
+    return f"https://www.cbr.ru/{page}/?{query}"
 
 
 def rate_url(end: date | None = None) -> str:
-    return _url("KeyRate", "17.09.2013", end)
+    return _url("hd_base/KeyRate", "17.09.2013", end)
 
 
 def reference_url(end: date | None = None) -> str:
-    return _url("infl", "01.09.2013", end)
+    return _url("statistics/ddkp/infl", "17.09.2013", end)
 
 
 def _download(url: str) -> bytes:

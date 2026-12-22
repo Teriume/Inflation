@@ -27,8 +27,11 @@ def write(db: Connection, output: Path, inputs: Path) -> str:
     history = db.execute("SELECT * FROM monthly ORDER BY month").fetchall()
     now, previous = history[-1], history[-13]
     period = label(now["month"])
-    reference = db.execute("SELECT official_yoy FROM validation ORDER BY month DESC LIMIT 1").fetchone()[0]
-    worst = db.execute("SELECT max(abs_error_pp) FROM validation").fetchone()[0]
+    latest = db.execute("SELECT * FROM validation ORDER BY month DESC LIMIT 1").fetchone()
+    worst = db.execute("SELECT * FROM validation ORDER BY abs_error_pp DESC, month LIMIT 1").fetchone()
+    matches, average = db.execute(
+        "SELECT sum(rate_diff_pp = 0), avg(abs_error_pp) FROM validation"
+    ).fetchone()
     corr = dict(db.execute("SELECT lag_months, correlation FROM lag_correlations"))
     counts = db.execute("SELECT sum(hikes), sum(cuts), sum(unchanged) FROM annual").fetchone()
     future = {(r["target"], r["horizon"]): r for r in db.execute("SELECT * FROM forecast")}
@@ -134,11 +137,18 @@ def write(db: Connection, output: Path, inputs: Path) -> str:
         f'- [Банк России, ежедневная ключевая ставка]({links["rates.csv"]}). '
         'Для каждого месяца взято последнее наблюдение. Более свежие дни без месячного ИПЦ '
         'в расчёт прогноза не входят.',
-        f'- [Банк России, контрольный ряд]({links["official.csv"]}). Ставки совпали во всех месяцах. '
-        f'Последняя опубликованная инфляция равна {number(reference)}%, '
-        f'расчётная — {number(now["inflation_yoy"])}%. Максимальное расхождение за период '
-        f'составило {number(worst, 4)} п. п. Оно согласуется с округлением месячных индексов. '
-        '[Помесячная сверка](validation.csv).', "",
+        f'- [Банк России, ключевая ставка и инфляция]({links["official.csv"]}). '
+        f'Ставка на конец месяца совпала в {matches} из {len(history)} случаев.', "",
+        f'| Показатель за {period} | Расчёт, % | ЦБ, % | Расчёт минус ЦБ, п. п. |',
+        '|:--|--:|--:|--:|',
+        f'| Инфляция за год | {number(latest["inflation_yoy"], 4)} | {number(latest["official_yoy"])} '
+        f'| {number(latest["inflation_diff_pp"], 4)} |',
+        f'| Ставка на конец месяца | {number(latest["key_rate"])} | {number(latest["official_rate"])} '
+        f'| {number(latest["rate_diff_pp"])} |', "",
+        f'Среднее абсолютное расхождение по годовой инфляции составило {number(average, 4)} п. п., '
+        f'максимальное — {number(worst["abs_error_pp"], 4)} п. п. ({label(worst["month"])}). '
+        'В расчёте используются округлённые месячные индексы Росстата. При перемножении 12 индексов '
+        'погрешности округления могут накапливаться. [Помесячная сверка](validation.csv).', "",
     ]
     output.write_text("\n".join(lines), encoding="utf-8")
     return summary

@@ -6,16 +6,27 @@ from pathlib import Path
 from . import dataset
 
 ROOT = Path(__file__).resolve().parents[1]
+MAX_INFLATION_DIFF_PP = 0.1
 
 
 def validate(db: sqlite3.Connection) -> None:
     problem = db.execute("""
-        SELECT month FROM validation
-        WHERE official_rate IS NULL OR key_rate <> official_rate OR abs_error_pp > 0.1
+        SELECT month, official_rate, rate_diff_pp, abs_error_pp FROM validation
+        WHERE official_rate IS NULL OR rate_diff_pp <> 0 OR abs_error_pp > ?
         ORDER BY month LIMIT 1
-    """).fetchone()
+    """, (MAX_INFLATION_DIFF_PP,)).fetchone()
     if problem:
-        raise ValueError(f"Данные не прошли сверку с Банком России за {problem[0]}")
+        month, rate, rate_diff, error = problem
+        if rate is None:
+            reason = "в таблице ЦБ нет данных за месяц"
+        elif rate_diff:
+            difference = f"{abs(rate_diff):.2f}".replace(".", ",")
+            reason = f"ставка отличается на {difference} п. п."
+        else:
+            difference = f"{error:.4f}".replace(".", ",")
+            limit = str(MAX_INFLATION_DIFF_PP).replace(".", ",")
+            reason = f"расхождение по инфляции {difference} п. п. превышает {limit} п. п."
+        raise ValueError(f"Сверка с ЦБ за {month[:7]} не пройдена — {reason}")
 
     first, last, count = db.execute(
         "SELECT min(month), max(month), count(*) FROM monthly"
