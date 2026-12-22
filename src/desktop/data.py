@@ -50,7 +50,8 @@ class Snapshot:
             database.build(db, folder)
             forecast.evaluate(db)
             self.history = [dict(r) for r in db.execute("""
-                SELECT m.*, v.official_yoy,
+                SELECT m.*, v.official_yoy, v.official_rate, v.abs_error_pp,
+                    v.inflation_diff_pp, v.rate_diff_pp,
                     inflation_mom - lag(inflation_mom) OVER w AS mom_change_pp,
                     real_rate_proxy - lag(real_rate_proxy) OVER w AS real_change_pp
                 FROM monthly m JOIN validation v USING(month)

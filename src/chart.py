@@ -5,11 +5,11 @@ from sqlite3 import Connection
 from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
-INK = "#172E41"
-MUTED = "#536778"
-GRID = "#DCE4E9"
-CPI = "#C44926"
-RATE = "#00766F"
+INK = "#19272E"
+MUTED = "#53636C"
+GRID = "#D6DDDE"
+CPI = "#BE4529"
+RATE = "#006D70"
 MONTHS = "янв фев мар апр май июн июл авг сен окт ноя дек".split()
 
 
@@ -38,7 +38,8 @@ def projection(ax, past, forecasts, key, title, color):
     lo = [current] + [row["lower_80"] for row in future]
     hi = [current] + [row["upper_80"] for row in future]
     ax.set_title(title, fontsize=14, fontweight="bold", color=INK, loc="left", pad=16)
-    ax.plot(range(-12, 1), [r[key] for r in past], color=color, lw=2.5)
+    ax.plot(range(-12, 1), [r[key] for r in past], color=color, lw=2.5,
+            drawstyle="steps-post" if key == "key_rate" else "default")
     ax.axvline(0, color=MUTED, lw=0.9, ls=":")
     ax.fill_between(x, lo, hi, color=color, alpha=0.12, linewidth=0)
     ax.plot(x, mid, "--", color=color, lw=2, marker="o", ms=4)
@@ -63,7 +64,8 @@ def draw(db: Connection, output: Path):
     x = [date.fromisoformat(r["month"]) for r in rows]
     for key, name, color in (("key_rate", "Ставка", RATE), ("inflation_yoy", "Инфляция", CPI)):
         y = [r[key] for r in rows]
-        ax.plot(x, y, color=color, lw=2.3, label=f"{name}   {number(y[-1])}%")
+        ax.plot(x, y, color=color, lw=2.3, label=f"{name}   {number(y[-1])}%",
+                drawstyle="steps-post" if key == "key_rate" else "default")
         ax.scatter(x[-1], y[-1], s=34, color=color, zorder=3, clip_on=False)
     ax.set_xlim(x[0], x[-1])
     ax.set_ylim(bottom=0)

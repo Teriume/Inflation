@@ -1,16 +1,18 @@
 import os
+import subprocess
 import sys
 from importlib.util import find_spec
 from pathlib import Path
 
-if __name__ == "__main__" and find_spec("PySide6") is None:
+if __name__ == "__main__" and any(find_spec(pkg) is None for pkg in
+                                  ("PySide6", "numpy", "openpyxl", "certifi", "matplotlib")):
     env = Path(__file__).resolve().parent / ".venv"
     python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     if python.is_file() and Path(sys.prefix).resolve() != env:
-        os.execv(str(python), [str(python), *sys.argv])
-    sys.exit("Установите пакеты проекта командой python -m pip install -r requirements.txt")
+        sys.exit(subprocess.call([str(python), *sys.argv]))
+    sys.exit("Установите зависимости в окружение проекта или запустите start.py")
 
-from PySide6.QtCore import QProcess, QSize
+from PySide6.QtCore import QProcess, QProcessEnvironment, QSize, QTimer
 from PySide6.QtGui import QFont, QPalette, QColor
 from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QLabel, QMainWindow, QMenu,
                                QMessageBox, QStackedWidget, QWidget)
@@ -18,8 +20,8 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QLabel, QMainW
 from src.database import ROOT
 from src.desktop.controls import STYLE, Tabs, box, button, icon, row, text
 from src.desktop.data import Snapshot, save_csv
-from src.desktop.pages import Calculator, Overview, Projection, Tables
-from src.desktop.plots import INK, MUTED, TEAL
+from src.desktop.pages import Calculator, Comparison, Overview, Projection, Tables
+from src.desktop.plots import INK, MUTED
 
 
 def configure(app):
@@ -28,7 +30,8 @@ def configure(app):
     app.setStyle("Fusion")
     palette = app.palette()
     for role, color in [(QPalette.ColorRole.WindowText, INK), (QPalette.ColorRole.Text, INK),
-                        (QPalette.ColorRole.Base, "white"), (QPalette.ColorRole.Window, "#F3F5F9"),
+                        (QPalette.ColorRole.Base, "white"), (QPalette.ColorRole.Window, "white"),
+                        (QPalette.ColorRole.Highlight, "#DCEBE9"), (QPalette.ColorRole.HighlightedText, INK),
                         (QPalette.ColorRole.Button, "white"), (QPalette.ColorRole.ButtonText, INK)]:
         palette.setColor(role, QColor(color))
     app.setPalette(palette)
@@ -40,9 +43,10 @@ def configure(app):
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Инфляция и ставка  ·  Россия")
-        self.setMinimumSize(980, 660)
-        self.resize(1200, 780)
+        self.setWindowTitle("Инфляция и ключевая ставка в России")
+        self.setMinimumSize(940, 600)
+        available = self.screen().availableGeometry()
+        self.resize(min(1200, available.width() - 24), min(780, available.height() - 48))
         body = QWidget()
         body.setObjectName("root")
         self.setCentralWidget(body)
@@ -50,13 +54,13 @@ class Window(QMainWindow):
         header = QFrame()
         header.setObjectName("top")
         top = box(header, 10, 0, True)
-        top.setContentsMargins(26, 0, 26, 0)
+        top.setContentsMargins(30, 0, 30, 0)
         logo = QLabel()
-        logo.setPixmap(icon("logo").pixmap(QSize(33, 33), self.devicePixelRatioF()))
+        logo.setPixmap(icon("logo").pixmap(QSize(25, 25), self.devicePixelRatioF()))
         top.addWidget(logo)
         top.addWidget(text("Инфляция", 19, INK, True))
         top.addSpacing(15)
-        self.nav = Tabs(["Обзор", "Прогноз", "Калькулятор", "Данные"], nav=True)
+        self.nav = Tabs(["Обзор", "Прогноз", "Калькулятор", "Данные", "Сверка с ЦБ"], nav=True)
         top.addWidget(self.nav)
         top.addStretch()
         self.refresh = button(" Обновить", symbol="refresh")
@@ -71,15 +75,18 @@ class Window(QMainWindow):
         top.addWidget(self.export)
         layout.addWidget(header)
         self.stack = QStackedWidget()
-        self.stack.setContentsMargins(26, 20, 26, 0)
+        self.stack.setContentsMargins(30, 18, 30, 0)
         layout.addWidget(self.stack, 1)
         self.source = text("", 12, MUTED)
-        self.state = text("", 12, TEAL, True)
+        self.state = text("", 12, MUTED)
         bottom = row(self.source, None, self.state)
-        bottom.setContentsMargins(28, 12, 28, 14)
+        bottom.setContentsMargins(30, 10, 30, 12)
         layout.addLayout(bottom)
         self.nav.group.idClicked.connect(self.stack.setCurrentIndex)
         self.job = QProcess(self)
+        env = QProcessEnvironment.systemEnvironment()
+        env.insert("PYTHONIOENCODING", "utf-8")
+        self.job.setProcessEnvironment(env)
         self.job.setWorkingDirectory(str(ROOT))
         self.job.finished.connect(self.finished)
         self.job.errorOccurred.connect(self.process_error)
@@ -87,7 +94,8 @@ class Window(QMainWindow):
 
     def reload(self):
         data = Snapshot()
-        pages = [page(data) for page in (Overview, Projection, Calculator, Tables)]
+        pages = [page(data) for page in (Overview, Projection, Calculator, Tables, Comparison)]
+        pages[0].compare.clicked.connect(self.open_comparison)
         while self.stack.count():
             old = self.stack.widget(0)
             self.stack.removeWidget(old)
@@ -95,9 +103,14 @@ class Window(QMainWindow):
         for page in pages:
             self.stack.addWidget(page)
         self.stack.setCurrentIndex(self.nav.group.checkedId())
-        self.source.setText(f"Росстат   ·   Банк России      /      Данные от {data.as_of:%d.%m.%Y}")
-        self.status = f"●   Проверено по данным ЦБ  ·  {len(data.history)} мес."
+        self.source.setText("Источники — Росстат и Банк России")
+        self.status = f"Данные обновлены {data.as_of:%d.%m.%Y}"
         self.state.setText(self.status)
+
+    def open_comparison(self):
+        iso = self.stack.widget(0).period.currentData()
+        self.nav.group.button(4).click()
+        self.stack.currentWidget().select_month(iso)
 
     def download(self):
         if self.job.state() != QProcess.ProcessState.NotRunning:
@@ -152,12 +165,25 @@ class Window(QMainWindow):
 def main():
     app = QApplication(sys.argv)
     configure(app)
+    smoke_test = "--smoke-test" in sys.argv
     try:
         window = Window()
     except Exception as exc:
+        if smoke_test:
+            raise
         QMessageBox.critical(None, "Не удалось открыть приложение", str(exc))
         return 1
     window.show()
+    if smoke_test:
+        def verify():
+            if not window.windowHandle().isExposed() or window.grab().isNull():
+                app.exit(1)
+                return
+            print(f"Qt {app.platformName()} — окно открыто, разделов {window.stack.count()}")
+            window.close()
+
+        QTimer.singleShot(800, verify)
+        QTimer.singleShot(10000, lambda: app.exit(1))
     return app.exec()
 
 

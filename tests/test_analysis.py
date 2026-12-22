@@ -4,7 +4,7 @@ import statistics
 import unittest
 from datetime import date, timedelta
 
-from src.database import ROOT, build
+from src.database import ROOT, build, validate
 from src.forecast import evaluate
 
 
@@ -62,6 +62,24 @@ class AnalysisTests(unittest.TestCase):
         for lag, pairs, corr in rows:
             self.assertEqual(pairs, len(rates) - lag)
             self.assertAlmostEqual(corr, statistics.correlation(rates[:pairs], inflation[lag:]))
+
+    def test_comparison_validates_both_series(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        build(db, ROOT / "data")
+        for sql, reason in [
+            ("DELETE FROM official", "нет данных"),
+            ("UPDATE official SET key_rate = key_rate + 0.01", "ставка отличается"),
+            ("UPDATE official SET inflation_yoy = inflation_yoy - 1", "по инфляции"),
+        ]:
+            with self.subTest(sql=sql):
+                db.execute("SAVEPOINT change")
+                db.execute(sql + " WHERE month = '2024-12-01'")
+                with self.assertRaisesRegex(ValueError, "2024-12.*" + reason):
+                    validate(db)
+                db.execute("ROLLBACK TO change")
+                db.execute("RELEASE change")
+        validate(db)
 
     def test_validation_precedes_test(self):
         end = self.db.execute("SELECT max(target_month) FROM backtest WHERE sample = 'validation'")

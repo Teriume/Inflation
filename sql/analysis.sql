@@ -1,7 +1,9 @@
 CREATE VIEW validation AS
 SELECT m.month, m.key_rate, o.key_rate AS official_rate,
        m.inflation_yoy, o.inflation_yoy AS official_yoy,
-       abs(m.inflation_yoy - o.inflation_yoy) AS abs_error_pp
+       abs(m.inflation_yoy - o.inflation_yoy) AS abs_error_pp,
+       m.inflation_yoy - o.inflation_yoy AS inflation_diff_pp,
+       m.key_rate - o.key_rate AS rate_diff_pp
 FROM monthly m LEFT JOIN official o USING (month);
 
 CREATE VIEW annual AS
